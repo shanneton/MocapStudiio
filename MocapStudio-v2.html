@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mocap Studio — Corps &amp; Mains Complètes</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- MediaPipe Holistic (Corps 33 pts + Mains Gauche/Droite 21 pts chacune) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic@0.5.1675471629/holistic.js" crossorigin="anonymous"></script>
+  <!-- SheetJS pour l'export .ods -->
+  <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              bg: '#0b0d11',
+              panel: '#12151c',
+              card: '#181c26',
+              border: '#242a38',
+              hover: '#202636',
+              accent: '#06b6d4',
+              accentDark: '#0891b2',
+              rec: '#ef4444'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background-color: #0b0d11;
+      color: #e5e7eb;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #12151c; }
+    ::-webkit-scrollbar-thumb { background: #2c3446; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b455c; }
+
+    input[type="range"].timeline-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].timeline-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #242a38;
+    }
+    input[type="range"].timeline-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #06b6d4;
+      margin-top: -4px;
+      box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.25);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].timeline-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    @keyframes recPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.92); }
+    }
+    .rec-dot {
+      animation: recPulse 1s infinite ease-in-out;
+    }
+
+    .toggle-checkbox:checked + .toggle-label {
+      background-color: #06b6d4;
+    }
+    .toggle-checkbox-green:checked + .toggle-label {
+      background-color: #10b981;
+    }
+    .toggle-checkbox:checked + .toggle-label .toggle-dot,
+    .toggle-checkbox-green:checked + .toggle-label .toggle-dot {
+      transform: translateX(18px);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- EN-TÊTE SUPÉRIEUR -->
+  <!-- ===================================================================== -->
+  <header class="bg-studio-panel border-b border-studio-border px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 via-emerald-500 to-amber-500 flex items-center justify-center shadow-lg shadow-cyan-950/40">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="12" cy="5" r="2.2"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 7.5v6m0-4l-4.5 2m4.5-2l4.5 2m-4.5 2l-3.5 6.5m3.5-6.5l3.5 6.5"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-base font-semibold tracking-tight text-white flex items-center gap-2">
+          Mocap Studio
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Corps + Mains (75 pts)</span>
+        </h1>
+        <p class="text-xs text-gray-400">Capture vidéo haute fréquence, suivi des doigts &amp; export Blender BVH / ODS</p>
+      </div>
+    </div>
+
+    <!-- Indicateurs d'état -->
+    <div class="flex items-center gap-2 sm:gap-3 text-xs font-mono">
+      <div id="badgeFps" class="px-2.5 py-1 rounded-lg bg-studio-card border border-studio-border text-gray-300 flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span>FPS réel: --</span>
+      </div>
+      <div id="badgePose" class="px-2.5 py-1 rounded-lg bg-studio-card border border-studio-border text-gray-400 flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-amber-400" id="poseDot"></span>
+        <span id="poseStatusText">Holistic: Init...</span>
+      </div>
+      <div id="badgeRec" class="hidden px-2.5 py-1 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400 items-center gap-1.5 font-semibold">
+        <span class="w-2 h-2 rounded-full bg-red-500 rec-dot"></span>
+        <span id="recTimer">REC 00:00.0</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- CONTENU PRINCIPAL -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 grid grid-cols-1 xl:grid-cols-12 gap-4 p-4 sm:p-6 max-w-[1800px] w-full mx-auto">
+
+    <!-- COLONNE CENTRALE / GAUCHE : LECTEUR & CONTRÔLES -->
+    <section class="xl:col-span-9 flex flex-col gap-4">
+
+      <!-- Zone de prévisualisation vidéo + canvas squelette -->
+      <div class="relative bg-black rounded-2xl border border-studio-border overflow-hidden shadow-2xl aspect-video flex items-center justify-center group">
+        <video id="liveVideo" autoplay playsinline muted class="w-full h-full object-contain"></video>
+        <video id="playbackVideo" playsinline class="w-full h-full object-contain hidden"></video>
+        <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+
+        <!-- Badges de mode & légende couleurs -->
+        <div class="absolute top-3 left-3 flex flex-wrap items-center gap-2">
+          <span id="modeBadge" class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold tracking-wider uppercase bg-black/70 backdrop-blur border border-white/10 text-cyan-400">
+            ● DIRECT
+          </span>
+          <span id="skelDisabledNotice" class="hidden px-2.5 py-1 rounded-md text-[11px] font-medium bg-red-950/80 backdrop-blur border border-red-500/30 text-red-200">
+            Squelettes masqués pendant REC (performances max)
+          </span>
+        </div>
+
+        <div class="hidden sm:flex absolute bottom-3 right-3 items-center gap-3 px-3 py-1.5 rounded-lg bg-black/70 backdrop-blur border border-white/10 text-[11px] font-mono">
+          <span class="flex items-center gap-1.5 text-cyan-300"><span class="w-2 h-2 rounded-full bg-cyan-400"></span>Corps (33)</span>
+          <span class="flex items-center gap-1.5 text-emerald-300"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Main G (21)</span>
+          <span class="flex items-center gap-1.5 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Main D (21)</span>
+        </div>
+
+        <!-- Overlay de progression (analyse mocap ou export vidéo) -->
+        <div id="progressOverlay" class="hidden absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 z-20">
+          <div class="w-full max-w-md bg-studio-card border border-studio-border rounded-2xl p-6 shadow-2xl text-center">
+            <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
+              <svg class="w-6 h-6 text-cyan-400 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+              </svg>
+            </div>
+            <h3 id="progressTitle" class="text-base font-semibold text-white mb-1">Analyse Motion Capture...</h3>
+            <p id="progressDetail" class="text-xs text-gray-400 mb-4 font-mono">Préparation des frames...</p>
+            <div class="w-full h-2.5 bg-studio-bg rounded-full overflow-hidden border border-studio-border">
+              <div id="progressBar" class="h-full bg-gradient-to-r from-cyan-500 via-emerald-500 to-amber-500 transition-all duration-150" style="width: 0%"></div>
+            </div>
+            <p id="progressPct" class="text-xs font-mono text-cyan-400 mt-2">0%</p>
+          </div>
+        </div>
+
+        <!-- Message d'accueil si pas de caméra -->
+        <div id="noCameraPrompt" class="hidden absolute inset-0 bg-studio-panel/95 flex flex-col items-center justify-center text-center p-6">
+          <svg class="w-12 h-12 text-gray-500 mb-3" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+          </svg>
+          <p class="text-sm text-gray-300 font-medium mb-1">Aucune caméra active</p>
+          <p class="text-xs text-gray-500 max-w-sm mb-4">Autorisez l'accès à votre webcam dans le navigateur pour commencer la capture vidéo.</p>
+          <button id="btnRetryCamera" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium transition">
+            Activer la caméra
+          </button>
+        </div>
+      </div>
+
+      <!-- PANNEAU DE CONTRÔLE SOUS LE LECTEUR -->
+      <div class="bg-studio-panel border border-studio-border rounded-2xl p-4 flex flex-col gap-3">
+        <!-- Timeline -->
+        <div id="timelineRow" class="flex items-center gap-3">
+          <span id="timeCurrent" class="text-xs font-mono text-gray-300 w-16 text-right">00:00.00</span>
+          <input id="timelineSlider" type="range" min="0" max="100" value="0" step="0.01" disabled
+                 class="timeline-slider flex-1 disabled:opacity-40">
+          <span id="timeTotal" class="text-xs font-mono text-gray-500 w-16">00:00.00</span>
+          <span id="frameIndicator" class="text-xs font-mono text-cyan-400 w-20 text-right hidden sm:inline">F 0</span>
+        </div>
+
+        <!-- Boutons de transport et vitesse -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <button id="btnRecord" class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 active:scale-[0.98] text-white text-sm font-semibold flex items-center gap-2 shadow-lg shadow-red-950/50 transition">
+              <span id="recIcon" class="w-3 h-3 rounded-full bg-white"></span>
+              <span id="recLabel">Enregistrer</span>
+            </button>
+
+            <button id="btnBackToLive" class="hidden px-3 py-2.5 rounded-xl bg-studio-card hover:bg-studio-hover border border-studio-border text-gray-300 text-sm font-medium flex items-center gap-2 transition">
+              <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+              </svg>
+              Direct
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button id="btnPrevFrame" disabled title="Image précédente (-1 frame)"
+                    class="p-2.5 rounded-xl bg-studio-card hover:bg-studio-hover border border-studio-border text-gray-300 disabled:opacity-35 disabled:cursor-not-allowed transition">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+              </svg>
+            </button>
+
+            <button id="btnPlayPause" disabled title="Lecture / Pause"
+                    class="px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white disabled:bg-studio-card disabled:text-gray-500 disabled:border disabled:border-studio-border disabled:cursor-not-allowed transition flex items-center gap-2 text-sm font-medium">
+              <svg id="playIcon" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M8 5v14l11-7z"/>
+              </svg>
+              <span id="playLabel">Lecture</span>
+            </button>
+
+            <button id="btnNextFrame" disabled title="Image suivante (+1 frame)"
+                    class="p-2.5 rounded-xl bg-studio-card hover:bg-studio-hover border border-studio-border text-gray-300 disabled:opacity-35 disabled:cursor-not-allowed transition">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1 bg-studio-card p-1 rounded-xl border border-studio-border">
+            <span class="text-[11px] text-gray-500 px-2 hidden sm:inline">Vitesse</span>
+            <button data-speed="1" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium bg-cyan-600 text-white transition">1x</button>
+            <button data-speed="0.5" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium text-gray-400 hover:text-white transition">0.5x</button>
+            <button data-speed="0.25" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium text-gray-400 hover:text-white transition">0.25x</button>
+            <button data-speed="0.1" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium text-gray-400 hover:text-white transition">0.1x</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COLONNE DROITE : RÉGLAGES, MOCAP & EXPORTS -->
+    <aside class="xl:col-span-3 flex flex-col gap-4">
+
+      <!-- Carte 1 : Paramètres Caméra & FPS -->
+      <div class="bg-studio-panel border border-studio-border rounded-2xl p-4 flex flex-col gap-3">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-2">
+          <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+          </svg>
+          Capture Caméra
+        </h2>
+
+        <div>
+          <label for="cameraSelect" class="block text-xs text-gray-400 mb-1.5">Caméra active</label>
+          <select id="cameraSelect" class="w-full bg-studio-card border border-studio-border rounded-xl px-3 py-2 text-sm text-gray-200 focus:outline-none focus:border-cyan-500">
+            <option value="">Chargement des caméras...</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs text-gray-400 mb-1.5">Fréquence d'images cible</label>
+          <div class="grid grid-cols-3 gap-1.5 bg-studio-card p-1 rounded-xl border border-studio-border">
+            <button data-fps="30" class="fps-btn py-1.5 rounded-lg text-xs font-mono font-semibold text-gray-400 hover:text-white transition">30 im/s</button>
+            <button data-fps="60" class="fps-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-cyan-600 text-white transition">60 im/s</button>
+            <button data-fps="120" class="fps-btn py-1.5 rounded-lg text-xs font-mono font-semibold text-gray-400 hover:text-white transition">120 im/s</button>
+          </div>
+          <p class="text-[11px] text-gray-500 mt-1.5">Dépend du matériel webcam supporté.</p>
+        </div>
+      </div>
+
+      <!-- Carte 2 : Squelette Corps + Mains & Analyse Mocap -->
+      <div class="bg-studio-panel border border-studio-border rounded-2xl p-4 flex flex-col gap-2.5">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-2">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="12" cy="5" r="2"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v7m0-5l-5 2m5-2l5 2m-5 3l-3 6m3-6l3 6"/>
+          </svg>
+          Motion Capture (Holistic)
+        </h2>
+
+        <!-- Toggle corps -->
+        <div class="flex items-center justify-between bg-studio-card border border-studio-border rounded-xl px-3 py-2">
+          <div>
+            <p class="text-sm font-medium text-gray-200 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+              Squelette Corps
+            </p>
+            <p class="text-[11px] text-gray-500">33 points (masqué en REC)</p>
+          </div>
+          <div class="relative inline-block w-11 h-6">
+            <input type="checkbox" id="toggleBody" checked class="toggle-checkbox sr-only">
+            <label for="toggleBody" class="toggle-label block w-11 h-6 bg-gray-700 rounded-full cursor-pointer transition-colors">
+              <span class="toggle-dot block w-4 h-4 bg-white rounded-full shadow transform translate-x-1 translate-y-1 transition-transform"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Toggle mains & doigts -->
+        <div class="flex items-center justify-between bg-studio-card border border-studio-border rounded-xl px-3 py-2">
+          <div>
+            <p class="text-sm font-medium text-gray-200 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              Mains &amp; Doigts
+            </p>
+            <p class="text-[11px] text-gray-500">21 pts × 2 mains (G/D)</p>
+          </div>
+          <div class="relative inline-block w-11 h-6">
+            <input type="checkbox" id="toggleHands" checked class="toggle-checkbox-green sr-only">
+            <label for="toggleHands" class="toggle-label block w-11 h-6 bg-gray-700 rounded-full cursor-pointer transition-colors">
+              <span class="toggle-dot block w-4 h-4 bg-white rounded-full shadow transform translate-x-1 translate-y-1 transition-transform"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Bouton analyser manuellement / relancer -->
+        <button id="btnAnalyze" disabled class="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-studio-card disabled:text-gray-500 disabled:border disabled:border-studio-border disabled:cursor-not-allowed text-white text-sm font-medium transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+          Analyser la séquence
+        </button>
+
+        <!-- Résumé des données mocap -->
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="bg-studio-card border border-studio-border rounded-xl p-2">
+            <p class="text-[10px] text-gray-500">Frames</p>
+            <p id="statFrames" class="text-xs font-mono font-semibold text-white">0</p>
+          </div>
+          <div class="bg-studio-card border border-studio-border rounded-xl p-2">
+            <p class="text-[10px] text-gray-500">Main G</p>
+            <p id="statLeftHand" class="text-xs font-mono font-semibold text-emerald-400">0 fr</p>
+          </div>
+          <div class="bg-studio-card border border-studio-border rounded-xl p-2">
+            <p class="text-[10px] text-gray-500">Main D</p>
+            <p id="statRightHand" class="text-xs font-mono font-semibold text-amber-400">0 fr</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Carte 3 : Exports -->
+      <div class="bg-studio-panel border border-studio-border rounded-2xl p-4 flex flex-col gap-2.5">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-2 mb-0.5">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+          </svg>
+          Exports
+        </h2>
+
+        <button id="btnExportVideoRaw" disabled class="w-full py-2.5 px-3 rounded-xl bg-studio-card hover:bg-studio-hover border border-studio-border text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-medium transition flex items-center justify-between">
+          <span class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-gray-400"></span>
+            Vidéo seule (.webm)
+          </span>
+          <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+        </button>
+
+        <button id="btnExportVideoSkel" disabled class="w-full py-2.5 px-3 rounded-xl bg-studio-card hover:bg-studio-hover border border-studio-border text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-medium transition flex items-center justify-between">
+          <span class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+            Vidéo + Corps/Mains (.webm)
+          </span>
+          <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+        </button>
+
+        <button id="btnExportOds" disabled class="w-full py-2.5 px-3 rounded-xl bg-studio-card hover:bg-studio-hover border border-studio-border text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-medium transition flex items-center justify-between">
+          <span class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            Tableur complet (.ods)
+          </span>
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+        </button>
+
+        <button id="btnExportBvh" disabled class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-600/20 to-amber-600/20 hover:from-cyan-600/30 hover:to-amber-600/30 border border-cyan-500/30 text-cyan-200 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-medium transition flex items-center justify-between">
+          <span class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-orange-400"></span>
+            Blender BVH (.bvh)
+          </span>
+          <svg class="w-4 h-4 text-cyan-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+        </button>
+      </div>
+
+      <!-- Notification -->
+      <div id="toastBox" class="hidden rounded-xl border p-3 text-xs font-medium transition-all"></div>
+    </aside>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- LOGIQUE APPLICATIVE (JS PUR) -->
+  <!-- ===================================================================== -->
+  <script>
+    // =========================================================================
+    // CONSTANTES & CONNEXIONS (CORPS 33 PTS + MAINS 21 PTS)
+    // =========================================================================
+    const POSE_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 7],
+      [0, 4], [4, 5], [5, 6], [6, 8],
+      [9, 10],
+      [11, 12], [11, 23], [12, 24], [23, 24],
+      [11, 13], [13, 15],
+      [12, 14], [14, 16],
+      [23, 25], [25, 27], [27, 29], [27, 31], [29, 31],
+      [24, 26], [26, 28], [28, 30], [28, 32], [30, 32]
+    ];
+
+    const HAND_CONNECTIONS = [
+      // Pouce
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      // Index
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      // Majeur
+      [0, 9], [9, 10], [10, 11], [11, 12],
+      // Annulaire
+      [0, 13], [13, 14], [14, 15], [15, 16],
+      // Auriculaire
+      [0, 17], [17, 18], [18, 19], [19, 20],
+      // Paume
+      [5, 9], [9, 13], [13, 17]
+    ];
+
+    const BODY_LANDMARK_NAMES = [
+      "Nose", "LeftEyeInner", "LeftEye", "LeftEyeOuter",
+      "RightEyeInner", "RightEye", "RightEyeOuter",
+      "LeftEar", "RightEar", "MouthLeft", "MouthRight",
+      "LeftShoulder", "RightShoulder", "LeftElbow", "RightElbow",
+      "LeftWrist", "RightWrist", "LeftPinky", "RightPinky",
+      "LeftIndex", "RightIndex", "LeftThumb", "RightThumb",
+      "LeftHip", "RightHip", "LeftKnee", "RightKnee",
+      "LeftAnkle", "RightAnkle", "LeftHeel", "RightHeel",
+      "LeftFootIndex", "RightFootIndex"
+    ];
+
+    const HAND_LANDMARK_NAMES = [
+      "Wrist",
+      "ThumbCMC", "ThumbMCP", "ThumbIP", "ThumbTip",
+      "IndexMCP", "IndexPIP", "IndexDIP", "IndexTip",
+      "MiddleMCP", "MiddlePIP", "MiddleDIP", "MiddleTip",
+      "RingMCP", "RingPIP", "RingDIP", "RingTip",
+      "PinkyMCP", "PinkyPIP", "PinkyDIP", "PinkyTip"
+    ];
+
+    // Chaînes des doigts pour BVH (indices dans les 21 points de la main)
+    const FINGER_CHAINS = [
+      { name: 'Thumb',  joints: [1, 2, 3, 4],     offset: [3.0, -1.0, 2.5] },
+      { name: 'Index',  joints: [5, 6, 7, 8],     offset: [6.5, 0.0, 2.2] },
+      { name: 'Middle', joints: [9, 10, 11, 12],  offset: [7.0, 0.0, 0.5] },
+      { name: 'Ring',   joints: [13, 14, 15, 16], offset: [6.5, 0.0, -1.2] },
+      { name: 'Pinky',  joints: [17, 18, 19, 20], offset: [5.5, 0.0, -2.8] }
+    ];
+
+    // =========================================================================
+    // ÉTAT GLOBAL
+    // =========================================================================
+    const state = {
+      mode: 'live',
+      isRecording: false,
+      isAnalyzing: false,
+      isExporting: false,
+      targetFps: 60,
+      actualFps: null,
+      playbackSpeed: 1,
+      showBody: true,
+      showHands: true,
+      stream: null,
+      mediaRecorder: null,
+      recordedChunks: [],
+      recordedBlob: null,
+      recordedUrl: null,
+      recordStartTime: 0,
+      recTimerInterval: null,
+      holistic: null,
+      holisticReady: false,
+      mocapFrames: [], // [{ frame, time, poseLandmarks, worldLandmarks, leftHandLandmarks, rightHandLandmarks }]
+      liveResults: null,
+      liveRafId: null,
+      liveBusy: false,
+      playbackRafId: null,
+      pendingResolve: null
+    };
+
+    // =========================================================================
+    // RÉFÉRENCES DOM
+    // =========================================================================
+    const dom = {
+      liveVideo: document.getElementById('liveVideo'),
+      playbackVideo: document.getElementById('playbackVideo'),
+      overlayCanvas: document.getElementById('overlayCanvas'),
+      noCameraPrompt: document.getElementById('noCameraPrompt'),
+      btnRetryCamera: document.getElementById('btnRetryCamera'),
+      cameraSelect: document.getElementById('cameraSelect'),
+      badgeFps: document.getElementById('badgeFps'),
+      poseDot: document.getElementById('poseDot'),
+      poseStatusText: document.getElementById('poseStatusText'),
+      badgeRec: document.getElementById('badgeRec'),
+      recTimer: document.getElementById('recTimer'),
+      modeBadge: document.getElementById('modeBadge'),
+      skelDisabledNotice: document.getElementById('skelDisabledNotice'),
+      progressOverlay: document.getElementById('progressOverlay'),
+      progressTitle: document.getElementById('progressTitle'),
+      progressDetail: document.getElementById('progressDetail'),
+      progressBar: document.getElementById('progressBar'),
+      progressPct: document.getElementById('progressPct'),
+      timelineSlider: document.getElementById('timelineSlider'),
+      timeCurrent: document.getElementById('timeCurrent'),
+      timeTotal: document.getElementById('timeTotal'),
+      frameIndicator: document.getElementById('frameIndicator'),
+      btnRecord: document.getElementById('btnRecord'),
+      recIcon: document.getElementById('recIcon'),
+      recLabel: document.getElementById('recLabel'),
+      btnBackToLive: document.getElementById('btnBackToLive'),
+      btnPrevFrame: document.getElementById('btnPrevFrame'),
+      btnPlayPause: document.getElementById('btnPlayPause'),
+      playIcon: document.getElementById('playIcon'),
+      playLabel: document.getElementById('playLabel'),
+      btnNextFrame: document.getElementById('btnNextFrame'),
+      toggleBody: document.getElementById('toggleBody'),
+      toggleHands: document.getElementById('toggleHands'),
+      btnAnalyze: document.getElementById('btnAnalyze'),
+      statFrames: document.getElementById('statFrames'),
+      statLeftHand: document.getElementById('statLeftHand'),
+      statRightHand: document.getElementById('statRightHand'),
+      btnExportVideoRaw: document.getElementById('btnExportVideoRaw'),
+      btnExportVideoSkel: document.getElementById('btnExportVideoSkel'),
+      btnExportOds: document.getElementById('btnExportOds'),
+      btnExportBvh: document.getElementById('btnExportBvh'),
+      toastBox: document.getElementById('toastBox')
+    };
+
+    const ctx = dom.overlayCanvas.getContext('2d');
+
+    // =========================================================================
+    // UTILITAIRES UI
+    // =========================================================================
+    let toastTimeout = null;
+    function showToast(message, type = 'info') {
+      const styles = {
+        info: 'bg-cyan-500/10 border-cyan-500/30 text-cyan-200',
+        success: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200',
+        error: 'bg-red-500/15 border-red-500/40 text-red-200',
+        warning: 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+      };
+      dom.toastBox.className = `rounded-xl border p-3 text-xs font-medium transition-all ${styles[type] || styles.info}`;
+      dom.toastBox.textContent = message;
+      dom.toastBox.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => dom.toastBox.classList.add('hidden'), 5000);
+    }
+
+    function showProgress(title, detail, pct) {
+      dom.progressOverlay.classList.remove('hidden');
+      dom.progressTitle.textContent = title;
+      dom.progressDetail.textContent = detail;
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      dom.progressBar.style.width = `${clamped}%`;
+      dom.progressPct.textContent = `${clamped}%`;
+    }
+
+    function hideProgress() {
+      dom.progressOverlay.classList.add('hidden');
+    }
+
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) sec = 0;
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      const cs = Math.floor((sec % 1) * 100);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    // =========================================================================
+    // INITIALISATION MEDIAPIPE HOLISTIC
+    // =========================================================================
+    function initHolistic() {
+      if (typeof Holistic === 'undefined') {
+        dom.poseDot.className = 'w-2 h-2 rounded-full bg-red-500';
+        dom.poseStatusText.textContent = 'Holistic indisponible';
+        showToast('Impossible de charger MediaPipe Holistic depuis le CDN.', 'error');
+        return;
+      }
+
+      try {
+        state.holistic = new Holistic({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic@0.5.1675471629/${file}`
+        });
+
+        state.holistic.setOptions({
+          modelComplexity: 1,
+          smoothLandmarks: true,
+          enableSegmentation: false,
+          refineFaceLandmarks: false,
+          minDetectionConfidence: 0.5,
+          minTrackingConfidence: 0.5
+        });
+
+        state.holistic.onResults((results) => {
+          if (state.pendingResolve) {
+            const resolve = state.pendingResolve;
+            state.pendingResolve = null;
+            resolve(results);
+          } else if (state.mode === 'live' && !state.isRecording) {
+            state.liveResults = results;
+          }
+        });
+
+        state.holisticReady = true;
+        dom.poseDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        dom.poseStatusText.textContent = 'Holistic: Prêt';
+      } catch (err) {
+        console.error('Erreur Holistic:', err);
+        dom.poseDot.className = 'w-2 h-2 rounded-full bg-red-500';
+        dom.poseStatusText.textContent = 'Holistic: Erreur';
+      }
+    }
+
+    // =========================================================================
+    // GESTION CAMÉRA & FPS
+    // =========================================================================
+    async function listCameras() {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter(d => d.kind === 'videoinput');
+        dom.cameraSelect.innerHTML = '';
+
+        if (videoDevices.length === 0) {
+          const opt = document.createElement('option');
+          opt.textContent = 'Aucune caméra détectée';
+          dom.cameraSelect.appendChild(opt);
+          return;
+        }
+
+        videoDevices.forEach((dev, idx) => {
+          const opt = document.createElement('option');
+          opt.value = dev.deviceId;
+          opt.textContent = dev.label || `Caméra ${idx + 1}`;
+          dom.cameraSelect.appendChild(opt);
+        });
+      } catch (err) {
+        console.error('enumerateDevices error:', err);
+      }
+    }
+
+    async function startCamera(deviceId = null) {
+      if (state.stream) {
+        state.stream.getTracks().forEach(t => t.stop());
+      }
+
+      const constraints = {
+        audio: false,
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: state.targetFps, max: state.targetFps }
+        }
+      };
+
+      if (deviceId) {
+        constraints.video.deviceId = { exact: deviceId };
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        state.stream = stream;
+        dom.liveVideo.srcObject = stream;
+        dom.noCameraPrompt.classList.add('hidden');
+
+        const track = stream.getVideoTracks()[0];
+        const settings = track.getSettings ? track.getSettings() : {};
+        state.actualFps = settings.frameRate ? Math.round(settings.frameRate) : state.targetFps;
+        dom.badgeFps.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>FPS réel: ${state.actualFps} im/s</span>`;
+
+        await listCameras();
+        if (track.getSettings && track.getSettings().deviceId) {
+          dom.cameraSelect.value = track.getSettings().deviceId;
+        }
+
+        startLiveLoop();
+      } catch (err) {
+        console.error('Erreur caméra:', err);
+        dom.noCameraPrompt.classList.remove('hidden');
+        dom.badgeFps.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span><span>FPS réel: --</span>`;
+        showToast('Accès caméra refusé ou caméra indisponible.', 'error');
+      }
+    }
+
+    // =========================================================================
+    // DESSIN DU SQUELETTE (CORPS + MAINS / DOIGTS)
+    // =========================================================================
+    function syncCanvasSize(videoEl) {
+      const rect = videoEl.getBoundingClientRect();
+      if (dom.overlayCanvas.width !== Math.round(rect.width) || dom.overlayCanvas.height !== Math.round(rect.height)) {
+        dom.overlayCanvas.width = Math.round(rect.width);
+        dom.overlayCanvas.height = Math.round(rect.height);
+      }
+    }
+
+    function getDrawRect(videoWidth, videoHeight, canvasW, canvasH) {
+      const videoAspect = videoWidth / videoHeight;
+      const canvasAspect = canvasW / canvasH;
+      let drawW = canvasW, drawH = canvasH, offsetX = 0, offsetY = 0;
+
+      if (videoAspect > canvasAspect) {
+        drawW = canvasW;
+        drawH = canvasW / videoAspect;
+        offsetY = (canvasH - drawH) / 2;
+      } else {
+        drawH = canvasH;
+        drawW = canvasH * videoAspect;
+        offsetX = (canvasW - drawW) / 2;
+      }
+      return { drawW, drawH, offsetX, offsetY };
+    }
+
+    function drawBodySkeleton(targetCtx, landmarks, rect) {
+      if (!landmarks || landmarks.length === 0) return;
+      const { drawW, drawH, offsetX, offsetY } = rect;
+
+      targetCtx.save();
+      targetCtx.lineCap = 'round';
+      targetCtx.lineJoin = 'round';
+
+      targetCtx.strokeStyle = 'rgba(6, 182, 212, 0.9)';
+      targetCtx.lineWidth = Math.max(2, drawW * 0.004);
+      targetCtx.beginPath();
+      for (const [i, j] of POSE_CONNECTIONS) {
+        const a = landmarks[i];
+        const b = landmarks[j];
+        if (!a || !b) continue;
+        if ((a.visibility !== undefined && a.visibility < 0.35) || (b.visibility !== undefined && b.visibility < 0.35)) continue;
+        targetCtx.moveTo(offsetX + a.x * drawW, offsetY + a.y * drawH);
+        targetCtx.lineTo(offsetX + b.x * drawW, offsetY + b.y * drawH);
+      }
+      targetCtx.stroke();
+
+      const radius = Math.max(3, drawW * 0.005);
+      for (let i = 0; i < landmarks.length; i++) {
+        const p = landmarks[i];
+        if (!p || (p.visibility !== undefined && p.visibility < 0.35)) continue;
+        const x = offsetX + p.x * drawW;
+        const y = offsetY + p.y * drawH;
+        targetCtx.fillStyle = i < 11 ? '#a5b4fc' : '#22d3ee';
+        targetCtx.beginPath();
+        targetCtx.arc(x, y, radius, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.strokeStyle = '#0b0d11';
+        targetCtx.lineWidth = 1.2;
+        targetCtx.stroke();
+      }
+      targetCtx.restore();
+    }
+
+    function drawHandSkeleton(targetCtx, landmarks, rect, boneColor, jointColor) {
+      if (!landmarks || landmarks.length < 21) return;
+      const { drawW, drawH, offsetX, offsetY } = rect;
+
+      targetCtx.save();
+      targetCtx.lineCap = 'round';
+      targetCtx.lineJoin = 'round';
+
+      targetCtx.strokeStyle = boneColor;
+      targetCtx.lineWidth = Math.max(1.8, drawW * 0.0028);
+      targetCtx.beginPath();
+      for (const [i, j] of HAND_CONNECTIONS) {
+        const a = landmarks[i];
+        const b = landmarks[j];
+        if (!a || !b) continue;
+        targetCtx.moveTo(offsetX + a.x * drawW, offsetY + a.y * drawH);
+        targetCtx.lineTo(offsetX + b.x * drawW, offsetY + b.y * drawH);
+      }
+      targetCtx.stroke();
+
+      const radius = Math.max(2.2, drawW * 0.0036);
+      for (let i = 0; i < landmarks.length; i++) {
+        const p = landmarks[i];
+        if (!p) continue;
+        const x = offsetX + p.x * drawW;
+        const y = offsetY + p.y * drawH;
+        // Bouts des doigts légèrement plus gros
+        const isTip = (i === 4 || i === 8 || i === 12 || i === 16 || i === 20);
+        targetCtx.fillStyle = isTip ? '#ffffff' : jointColor;
+        targetCtx.beginPath();
+        targetCtx.arc(x, y, isTip ? radius * 1.25 : radius, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.strokeStyle = '#0b0d11';
+        targetCtx.lineWidth = 1;
+        targetCtx.stroke();
+      }
+      targetCtx.restore();
+    }
+
+    function drawAllSkeletons(targetCtx, data, videoW, videoH, canvasW, canvasH) {
+      if (!data || !videoW || !videoH) return;
+      const rect = getDrawRect(videoW, videoH, canvasW, canvasH);
+
+      if (state.showBody && data.poseLandmarks) {
+        drawBodySkeleton(targetCtx, data.poseLandmarks, rect);
+      }
+      if (state.showHands) {
+        if (data.leftHandLandmarks) {
+          drawHandSkeleton(targetCtx, data.leftHandLandmarks, rect, 'rgba(16, 185, 129, 0.95)', '#34d399');
+        }
+        if (data.rightHandLandmarks) {
+          drawHandSkeleton(targetCtx, data.rightHandLandmarks, rect, 'rgba(245, 158, 11, 0.95)', '#fbbf24');
+        }
+      }
+    }
+
+    // Boucle de prévisualisation DIRECT
+    function startLiveLoop() {
+      cancelAnimationFrame(state.liveRafId);
+      const tick = async () => {
+        if (state.mode !== 'live') return;
+
+        syncCanvasSize(dom.liveVideo);
+        ctx.clearRect(0, 0, dom.overlayCanvas.width, dom.overlayCanvas.height);
+
+        const wantOverlay = state.showBody || state.showHands;
+        if (!state.isRecording && wantOverlay && state.holisticReady && dom.liveVideo.readyState >= 2) {
+          if (state.liveResults) {
+            drawAllSkeletons(
+              ctx,
+              state.liveResults,
+              dom.liveVideo.videoWidth,
+              dom.liveVideo.videoHeight,
+              dom.overlayCanvas.width,
+              dom.overlayCanvas.height
+            );
+          }
+          if (!state.liveBusy) {
+            state.liveBusy = true;
+            try {
+              await state.holistic.send({ image: dom.liveVideo });
+            } catch (_) { /* ignore transient error */ }
+            state.liveBusy = false;
+          }
+        }
+        state.liveRafId = requestAnimationFrame(tick);
+      };
+      state.liveRafId = requestAnimationFrame(tick);
+    }
+
+    // =========================================================================
+    // ENREGISTREMENT VIDÉO
+    // =========================================================================
+    function pickSupportedMimeType() {
+      const candidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+      return candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+    }
+
+    function startRecording() {
+      if (!state.stream) {
+        showToast('Aucune caméra active pour enregistrer.', 'error');
+        return;
+      }
+
+      if (state.mode === 'playback') switchToLive();
+
+      state.recordedChunks = [];
+      state.liveResults = null;
+      const mimeType = pickSupportedMimeType();
+
+      try {
+        state.mediaRecorder = new MediaRecorder(state.stream, mimeType ? { mimeType } : undefined);
+      } catch (err) {
+        showToast('Erreur MediaRecorder : codec non supporté.', 'error');
+        return;
+      }
+
+      state.mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) state.recordedChunks.push(e.data);
+      };
+
+      state.mediaRecorder.onstop = () => {
+        state.recordedBlob = new Blob(state.recordedChunks, { type: mimeType || 'video/webm' });
+        if (state.recordedUrl) URL.revokeObjectURL(state.recordedUrl);
+        state.recordedUrl = URL.createObjectURL(state.recordedBlob);
+        onRecordingFinished();
+      };
+
+      state.mediaRecorder.start(100);
+      state.isRecording = true;
+      state.recordStartTime = performance.now();
+
+      dom.btnRecord.classList.replace('bg-red-600', 'bg-gray-800');
+      dom.btnRecord.classList.add('border', 'border-red-500/60');
+      dom.recIcon.className = 'w-3 h-3 rounded-sm bg-red-500';
+      dom.recLabel.textContent = 'Stop';
+      dom.badgeRec.classList.remove('hidden');
+      dom.badgeRec.classList.add('flex');
+      dom.skelDisabledNotice.classList.remove('hidden');
+      dom.modeBadge.textContent = '● REC';
+      dom.modeBadge.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold tracking-wider uppercase bg-red-950/80 backdrop-blur border border-red-500/40 text-red-400';
+
+      clearInterval(state.recTimerInterval);
+      state.recTimerInterval = setInterval(() => {
+        const elapsed = (performance.now() - state.recordStartTime) / 1000;
+        const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
+        const s = String(Math.floor(elapsed % 60)).padStart(2, '0');
+        const d = Math.floor((elapsed % 1) * 10);
+        dom.recTimer.textContent = `REC ${m}:${s}.${d}`;
+      }, 100);
+    }
+
+    function stopRecording() {
+      if (!state.isRecording || !state.mediaRecorder) return;
+      state.isRecording = false;
+      clearInterval(state.recTimerInterval);
+      state.mediaRecorder.stop();
+
+      dom.btnRecord.classList.replace('bg-gray-800', 'bg-red-600');
+      dom.btnRecord.classList.remove('border', 'border-red-500/60');
+      dom.recIcon.className = 'w-3 h-3 rounded-full bg-white';
+      dom.recLabel.textContent = 'Enregistrer';
+      dom.badgeRec.classList.add('hidden');
+      dom.badgeRec.classList.remove('flex');
+      dom.skelDisabledNotice.classList.add('hidden');
+    }
+
+    function onRecordingFinished() {
+      switchToPlayback();
+      dom.btnExportVideoRaw.disabled = false;
+      dom.btnAnalyze.disabled = !state.holisticReady;
+      showToast('Séquence enregistrée ! Analyse corps + mains en cours...', 'info');
+      if (state.holisticReady) {
+        analyzeRecordedVideo();
+      }
+    }
+
+    // =========================================================================
+    // MODES DIRECT / LECTURE & RALENTI
+    // =========================================================================
+    function switchToPlayback() {
+      state.mode = 'playback';
+      cancelAnimationFrame(state.liveRafId);
+      dom.liveVideo.classList.add('hidden');
+      dom.playbackVideo.classList.remove('hidden');
+      dom.btnBackToLive.classList.remove('hidden');
+      dom.playbackVideo.src = state.recordedUrl;
+      dom.playbackVideo.playbackRate = state.playbackSpeed;
+
+      dom.modeBadge.textContent = '▶ LECTURE';
+      dom.modeBadge.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold tracking-wider uppercase bg-black/70 backdrop-blur border border-cyan-500/30 text-cyan-300';
+
+      dom.playbackVideo.onloadedmetadata = () => {
+        const dur = dom.playbackVideo.duration;
+        dom.timelineSlider.max = isFinite(dur) ? dur : 0;
+        dom.timelineSlider.value = 0;
+        dom.timelineSlider.disabled = false;
+        dom.timeTotal.textContent = formatTime(dur);
+        dom.btnPlayPause.disabled = false;
+        dom.btnPrevFrame.disabled = false;
+        dom.btnNextFrame.disabled = false;
+        startPlaybackLoop();
+      };
+    }
+
+    function switchToLive() {
+      state.mode = 'live';
+      dom.playbackVideo.pause();
+      cancelAnimationFrame(state.playbackRafId);
+      dom.playbackVideo.classList.add('hidden');
+      dom.liveVideo.classList.remove('hidden');
+      dom.btnBackToLive.classList.add('hidden');
+      dom.modeBadge.textContent = '● DIRECT';
+      dom.modeBadge.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold tracking-wider uppercase bg-black/70 backdrop-blur border border-white/10 text-cyan-400';
+      startLiveLoop();
+    }
+
+    function findNearestMocapFrame(time) {
+      if (state.mocapFrames.length === 0) return null;
+      let best = state.mocapFrames[0];
+      let bestDiff = Math.abs(best.time - time);
+      for (let i = 1; i < state.mocapFrames.length; i++) {
+        const diff = Math.abs(state.mocapFrames[i].time - time);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = state.mocapFrames[i];
+        } else if (diff > bestDiff && state.mocapFrames[i].time > time) {
+          break;
+        }
+      }
+      return best;
+    }
+
+    function startPlaybackLoop() {
+      cancelAnimationFrame(state.playbackRafId);
+      const tick = () => {
+        if (state.mode !== 'playback') return;
+
+        syncCanvasSize(dom.playbackVideo);
+        ctx.clearRect(0, 0, dom.overlayCanvas.width, dom.overlayCanvas.height);
+
+        const curTime = dom.playbackVideo.currentTime || 0;
+        dom.timeCurrent.textContent = formatTime(curTime);
+        if (!dom.timelineSlider.matches(':active')) {
+          dom.timelineSlider.value = curTime;
+        }
+
+        const frame = findNearestMocapFrame(curTime);
+        dom.frameIndicator.textContent = frame ? `F ${frame.frame}` : `F 0`;
+
+        if (frame && (state.showBody || state.showHands)) {
+          drawAllSkeletons(
+            ctx,
+            frame,
+            dom.playbackVideo.videoWidth,
+            dom.playbackVideo.videoHeight,
+            dom.overlayCanvas.width,
+            dom.overlayCanvas.height
+          );
+        }
+
+        state.playbackRafId = requestAnimationFrame(tick);
+      };
+      state.playbackRafId = requestAnimationFrame(tick);
+    }
+
+    // =========================================================================
+    // POST-TRAITEMENT MOCAP HOLISTIC (CORPS + MAINS / DOIGTS)
+    // =========================================================================
+    function seekVideo(video, time) {
+      return new Promise((resolve) => {
+        const onSeeked = () => {
+          video.removeEventListener('seeked', onSeeked);
+          resolve();
+        };
+        video.addEventListener('seeked', onSeeked);
+        video.currentTime = time;
+      });
+    }
+
+    function sendToHolistic(imageEl) {
+      return new Promise((resolve) => {
+        state.pendingResolve = resolve;
+        state.holistic.send({ image: imageEl }).catch(() => resolve({}));
+      });
+    }
+
+    function cloneLandmarks(list) {
+      if (!list) return null;
+      return list.map(p => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility }));
+    }
+
+    async function analyzeRecordedVideo() {
+      if (!state.recordedUrl || !state.holisticReady || state.isAnalyzing) return;
+      state.isAnalyzing = true;
+      state.mocapFrames = [];
+
+      const fps = state.actualFps || state.targetFps || 30;
+      const step = 1 / Math.min(fps, 60);
+
+      const tempVideo = document.createElement('video');
+      tempVideo.src = state.recordedUrl;
+      tempVideo.muted = true;
+      tempVideo.playsInline = true;
+      await new Promise((res) => { tempVideo.onloadedmetadata = res; });
+
+      const duration = tempVideo.duration || 0;
+      const totalFrames = Math.max(1, Math.floor(duration / step));
+
+      showProgress('Analyse Corps + Mains (Holistic)...', `Frame 0 / ${totalFrames}`, 0);
+
+      let leftCount = 0;
+      let rightCount = 0;
+
+      for (let i = 0; i <= totalFrames; i++) {
+        const t = Math.min(duration, i * step);
+        await seekVideo(tempVideo, t);
+        const results = await sendToHolistic(tempVideo);
+
+        if (results.leftHandLandmarks) leftCount++;
+        if (results.rightHandLandmarks) rightCount++;
+
+        state.mocapFrames.push({
+          frame: i,
+          time: Number(t.toFixed(4)),
+          poseLandmarks: cloneLandmarks(results.poseLandmarks),
+          worldLandmarks: cloneLandmarks(results.ea || results.poseWorldLandmarks),
+          leftHandLandmarks: cloneLandmarks(results.leftHandLandmarks),
+          rightHandLandmarks: cloneLandmarks(results.rightHandLandmarks)
+        });
+
+        const pct = (i / totalFrames) * 100;
+        showProgress('Analyse Corps + Mains (Holistic)...', `Frame ${i} / ${totalFrames}`, pct);
+      }
+
+      hideProgress();
+      state.isAnalyzing = false;
+
+      dom.statFrames.textContent = String(state.mocapFrames.length);
+      dom.statLeftHand.textContent = `${leftCount} fr`;
+      dom.statRightHand.textContent = `${rightCount} fr`;
+
+      const hasData = state.mocapFrames.some(f => f.poseLandmarks || f.leftHandLandmarks || f.rightHandLandmarks);
+      dom.btnExportVideoSkel.disabled = !hasData;
+      dom.btnExportOds.disabled = !hasData;
+      dom.btnExportBvh.disabled = !hasData;
+
+      showToast(`Mocap terminée : ${state.mocapFrames.length} frames (Main G: ${leftCount}, Main D: ${rightCount}).`, 'success');
+    }
+
+    // =========================================================================
+    // EXPORTS : 1. VIDÉO SEULE (.webm)
+    // =========================================================================
+    function exportRawVideo() {
+      if (!state.recordedBlob) return;
+      downloadBlob(state.recordedBlob, `mocap_video_brute_${Date.now()}.webm`);
+      showToast('Vidéo brute téléchargée.', 'success');
+    }
+
+    // =========================================================================
+    // EXPORTS : 2. VIDÉO + CORPS/MAINS (.webm)
+    // =========================================================================
+    async function exportVideoWithSkeleton() {
+      if (!state.recordedUrl || state.mocapFrames.length === 0 || state.isExporting) return;
+      state.isExporting = true;
+
+      const srcVideo = document.createElement('video');
+      srcVideo.src = state.recordedUrl;
+      srcVideo.muted = true;
+      srcVideo.playsInline = true;
+      await new Promise((res) => { srcVideo.onloadedmetadata = res; });
+
+      const w = srcVideo.videoWidth || 1280;
+      const h = srcVideo.videoHeight || 720;
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = w;
+      offCanvas.height = h;
+      const offCtx = offCanvas.getContext('2d');
+
+      const stream = offCanvas.captureStream(30);
+      const mimeType = pickSupportedMimeType();
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks = [];
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+
+      const finished = new Promise((res) => { recorder.onstop = res; });
+      recorder.start();
+
+      showProgress('Export vidéo avec squelette + mains...', 'Rendu en cours...', 0);
+
+      await srcVideo.play();
+      const duration = srcVideo.duration || 1;
+
+      await new Promise((resolve) => {
+        const render = () => {
+          if (srcVideo.ended || srcVideo.paused) {
+            resolve();
+            return;
+          }
+          offCtx.drawImage(srcVideo, 0, 0, w, h);
+          const f = findNearestMocapFrame(srcVideo.currentTime);
+          if (f) {
+            drawAllSkeletons(offCtx, f, w, h, w, h);
+          }
+          showProgress('Export vidéo avec squelette + mains...', `${formatTime(srcVideo.currentTime)} / ${formatTime(duration)}`, (srcVideo.currentTime / duration) * 100);
+          requestAnimationFrame(render);
+        };
+        requestAnimationFrame(render);
+      });
+
+      recorder.stop();
+      await finished;
+      hideProgress();
+      state.isExporting = false;
+
+      const outBlob = new Blob(chunks, { type: mimeType || 'video/webm' });
+      downloadBlob(outBlob, `mocap_corps_mains_${Date.now()}.webm`);
+      showToast('Vidéo avec squelette et mains exportée !', 'success');
+    }
+
+    // =========================================================================
+    // EXPORTS : 3. TABLEUR COMPLET (.ods : CORPS + MAIN G + MAIN D)
+    // =========================================================================
+    function exportOds() {
+      if (state.mocapFrames.length === 0) return;
+
+      const header = ['Frame', 'Temps_s'];
+      BODY_LANDMARK_NAMES.forEach(n => header.push(`Body_${n}_X`, `Body_${n}_Y`, `Body_${n}_Z`));
+      HAND_LANDMARK_NAMES.forEach(n => header.push(`LeftHand_${n}_X`, `LeftHand_${n}_Y`, `LeftHand_${n}_Z`));
+      HAND_LANDMARK_NAMES.forEach(n => header.push(`RightHand_${n}_X`, `RightHand_${n}_Y`, `RightHand_${n}_Z`));
+
+      const rows = [header];
+      for (const f of state.mocapFrames) {
+        const row = [f.frame, f.time];
+
+        // Corps (33 pts)
+        const body = f.worldLandmarks || f.poseLandmarks;
+        for (let i = 0; i < 33; i++) {
+          if (body && body[i]) row.push(Number(body[i].x.toFixed(5)), Number(body[i].y.toFixed(5)), Number(body[i].z.toFixed(5)));
+          else row.push('', '', '');
+        }
+        // Main gauche (21 pts)
+        const lh = f.leftHandLandmarks;
+        for (let i = 0; i < 21; i++) {
+          if (lh && lh[i]) row.push(Number(lh[i].x.toFixed(5)), Number(lh[i].y.toFixed(5)), Number(lh[i].z.toFixed(5)));
+          else row.push('', '', '');
+        }
+        // Main droite (21 pts)
+        const rh = f.rightHandLandmarks;
+        for (let i = 0; i < 21; i++) {
+          if (rh && rh[i]) row.push(Number(rh[i].x.toFixed(5)), Number(rh[i].y.toFixed(5)), Number(rh[i].z.toFixed(5)));
+          else row.push('', '', '');
+        }
+
+        rows.push(row);
+      }
+
+      if (typeof XLSX !== 'undefined') {
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        XLSX.utils.book_append_sheet(wb, ws, 'Mocap_Holistic');
+        XLSX.writeFile(wb, `mocap_corps_mains_${Date.now()}.ods`, { bookType: 'ods' });
+        showToast('Fichier tableur .ods (corps + mains) exporté !', 'success');
+      } else {
+        const csv = rows.map(r => r.join(',')).join('\n');
+        downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `mocap_corps_mains_${Date.now()}.csv`);
+        showToast('SheetJS indisponible : exporté en .csv à la place.', 'warning');
+      }
+    }
+
+    // =========================================================================
+    // EXPORTS : 4. FICHIER .BVH (CORPS + CHAÎNES DES DOIGTS POUR BLENDER)
+    // =========================================================================
+    function vecSub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
+    function vecMid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }; }
+    function vecLen(v) { return Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1e-6; }
+    function vecNorm(v) { const l = vecLen(v); return { x: v.x / l, y: v.y / l, z: v.z / l }; }
+
+    function dirToEulerDeg(v) {
+      const d = vecNorm(v);
+      const rad2deg = 180 / Math.PI;
+      const rx = Math.atan2(d.z, Math.sqrt(d.x * d.x + d.y * d.y)) * rad2deg;
+      const rz = -Math.atan2(d.x, d.y) * rad2deg;
+      return [0, Number(rx.toFixed(3)), Number(rz.toFixed(3))]; // Y, X, Z
+    }
+
+    function buildHandBvhHierarchy(prefix, sign) {
+      let out = '';
+      for (const f of FINGER_CHAINS) {
+        const ox = (f.offset[0] * sign).toFixed(2);
+        const oy = f.offset[1].toFixed(2);
+        const oz = f.offset[2].toFixed(2);
+        const seg = (3.0 * sign).toFixed(2);
+        out += `
+                JOINT ${prefix}${f.name}1
+                {
+                  OFFSET ${ox} ${oy} ${oz}
+                  CHANNELS 3 Zrotation Xrotation Yrotation
+                  JOINT ${prefix}${f.name}2
+                  {
+                    OFFSET ${seg} 0.00 0.00
+                    CHANNELS 3 Zrotation Xrotation Yrotation
+                    JOINT ${prefix}${f.name}3
+                    {
+                      OFFSET ${seg} 0.00 0.00
+                      CHANNELS 3 Zrotation Xrotation Yrotation
+                      End Site
+                      {
+                        OFFSET ${(2.2 * sign).toFixed(2)} 0.00 0.00
+                      }
+                    }
+                  }
+                }`;
+      }
+      return out;
+    }
+
+    function computeHandMotionValues(handLandmarks) {
+      const vals = [];
+      for (const f of FINGER_CHAINS) {
+        const [i1, i2, i3, i4] = f.joints;
+        if (handLandmarks && handLandmarks[i1] && handLandmarks[i2] && handLandmarks[i3] && handLandmarks[i4]) {
+          const r1 = dirToEulerDeg(vecSub(handLandmarks[i2], handLandmarks[i1]));
+          const r2 = dirToEulerDeg(vecSub(handLandmarks[i3], handLandmarks[i2]));
+          const r3 = dirToEulerDeg(vecSub(handLandmarks[i4], handLandmarks[i3]));
+          vals.push(r1[2], r1[1], r1[0], r2[2], r2[1], r2[0], r3[2], r3[1], r3[0]);
+        } else {
+          vals.push(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+      }
+      return vals;
+    }
+
+    function exportBvh() {
+      const validFrames = state.mocapFrames.filter(f => f.worldLandmarks || f.poseLandmarks);
+      if (validFrames.length === 0) {
+        showToast('Aucune donnée disponible pour le BVH.', 'error');
+        return;
+      }
+
+      const fps = state.actualFps || state.targetFps || 30;
+      const frameTime = (1 / Math.min(fps, 60)).toFixed(6);
+
+      const hierarchy = `HIERARCHY
+ROOT Hips
+{
+  OFFSET 0.00 0.00 0.00
+  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation
+  JOINT Spine
+  {
+    OFFSET 0.00 12.00 0.00
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    JOINT Chest
+    {
+      OFFSET 0.00 18.00 0.00
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT Neck
+      {
+        OFFSET 0.00 15.00 0.00
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT Head
+        {
+          OFFSET 0.00 12.00 0.00
+          CHANNELS 3 Zrotation Xrotation Yrotation
+          End Site
+          {
+            OFFSET 0.00 10.00 0.00
+          }
+        }
+      }
+      JOINT LeftShoulder
+      {
+        OFFSET 8.00 10.00 0.00
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT LeftUpperArm
+        {
+          OFFSET 10.00 0.00 0.00
+          CHANNELS 3 Zrotation Xrotation Yrotation
+          JOINT LeftLowerArm
+          {
+            OFFSET 26.00 0.00 0.00
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT LeftHand
+            {
+              OFFSET 24.00 0.00 0.00
+              CHANNELS 3 Zrotation Xrotation Yrotation${buildHandBvhHierarchy('Left', 1)}
+            }
+          }
+        }
+      }
+      JOINT RightShoulder
+      {
+        OFFSET -8.00 10.00 0.00
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT RightUpperArm
+        {
+          OFFSET -10.00 0.00 0.00
+          CHANNELS 3 Zrotation Xrotation Yrotation
+          JOINT RightLowerArm
+          {
+            OFFSET -26.00 0.00 0.00
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT RightHand
+            {
+              OFFSET -24.00 0.00 0.00
+              CHANNELS 3 Zrotation Xrotation Yrotation${buildHandBvhHierarchy('Right', -1)}
+            }
+          }
+        }
+      }
+    }
+  }
+  JOINT LeftUpperLeg
+  {
+    OFFSET 10.00 0.00 0.00
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    JOINT LeftLowerLeg
+    {
+      OFFSET 0.00 -42.00 0.00
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT LeftFoot
+      {
+        OFFSET 0.00 -40.00 0.00
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        End Site
+        {
+          OFFSET 0.00 0.00 14.00
+        }
+      }
+    }
+  }
+  JOINT RightUpperLeg
+  {
+    OFFSET -10.00 0.00 0.00
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    JOINT RightLowerLeg
+    {
+      OFFSET 0.00 -42.00 0.00
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT RightFoot
+      {
+        OFFSET 0.00 -40.00 0.00
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        End Site
+        {
+          OFFSET 0.00 0.00 14.00
+        }
+      }
+    }
+  }
+}
+MOTION
+Frames: ${validFrames.length}
+Frame Time: ${frameTime}
+`;
+
+      const toBvh = (p) => ({ x: p.x * 100, y: -p.y * 100, z: -p.z * 100 });
+
+      const motionLines = validFrames.map((f) => {
+        const src = f.worldLandmarks || f.poseLandmarks;
+        const w = src.map(toBvh);
+        const hips = vecMid(w[23], w[24]);
+        const chest = vecMid(w[11], w[12]);
+
+        const spineRot = dirToEulerDeg(vecSub(chest, hips));
+        const neckRot = dirToEulerDeg(vecSub(w[0], chest));
+        const lUpperArm = dirToEulerDeg(vecSub(w[13], w[11]));
+        const lLowerArm = dirToEulerDeg(vecSub(w[15], w[13]));
+        const rUpperArm = dirToEulerDeg(vecSub(w[14], w[12]));
+        const rLowerArm = dirToEulerDeg(vecSub(w[16], w[14]));
+        const lUpperLeg = dirToEulerDeg(vecSub(w[25], w[23]));
+        const lLowerLeg = dirToEulerDeg(vecSub(w[27], w[25]));
+        const rUpperLeg = dirToEulerDeg(vecSub(w[26], w[24]));
+        const rLowerLeg = dirToEulerDeg(vecSub(w[28], w[26]));
+
+        const leftFingerVals = computeHandMotionValues(f.leftHandLandmarks);
+        const rightFingerVals = computeHandMotionValues(f.rightHandLandmarks);
+
+        const vals = [
+          hips.x.toFixed(2), (hips.y + 90).toFixed(2), hips.z.toFixed(2), 0, 0, 0,
+          spineRot[2], spineRot[1], spineRot[0],
+          0, 0, 0,
+          neckRot[2], neckRot[1], neckRot[0],
+          0, 0, 0,
+          0, 0, 0,
+          lUpperArm[2], lUpperArm[1], lUpperArm[0],
+          lLowerArm[2], lLowerArm[1], lLowerArm[0],
+          0, 0, 0,
+          ...leftFingerVals,
+          0, 0, 0,
+          rUpperArm[2], rUpperArm[1], rUpperArm[0],
+          rLowerArm[2], rLowerArm[1], rLowerArm[0],
+          0, 0, 0,
+          ...rightFingerVals,
+          lUpperLeg[2], lUpperLeg[1], lUpperLeg[0],
+          lLowerLeg[2], lLowerLeg[1], lLowerLeg[0],
+          0, 0, 0,
+          rUpperLeg[2], rUpperLeg[1], rUpperLeg[0],
+          rLowerLeg[2], rLowerLeg[1], rLowerLeg[0],
+          0, 0, 0
+        ];
+        return vals.join(' ');
+      });
+
+      const bvhContent = hierarchy + motionLines.join('\n') + '\n';
+      downloadBlob(new Blob([bvhContent], { type: 'text/plain;charset=utf-8' }), `mocap_corps_mains_${Date.now()}.bvh`);
+      showToast('Fichier .bvh (corps + 10 doigts) prêt pour Blender !', 'success');
+    }
+
+    // =========================================================================
+    // ÉCOUTEURS D'ÉVÉNEMENTS
+    // =========================================================================
+    dom.btnRetryCamera.addEventListener('click', () => startCamera());
+    dom.cameraSelect.addEventListener('change', (e) => startCamera(e.target.value));
+
+    document.querySelectorAll('.fps-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.targetFps = Number(btn.dataset.fps);
+        document.querySelectorAll('.fps-btn').forEach(b => {
+          b.className = 'fps-btn py-1.5 rounded-lg text-xs font-mono font-semibold text-gray-400 hover:text-white transition';
+        });
+        btn.className = 'fps-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-cyan-600 text-white transition';
+        if (state.stream) startCamera(dom.cameraSelect.value || null);
+      });
+    });
+
+    document.querySelectorAll('.speed-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.playbackSpeed = Number(btn.dataset.speed);
+        dom.playbackVideo.playbackRate = state.playbackSpeed;
+        document.querySelectorAll('.speed-btn').forEach(b => {
+          b.className = 'speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium text-gray-400 hover:text-white transition';
+        });
+        btn.className = 'speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium bg-cyan-600 text-white transition';
+      });
+    });
+
+    dom.toggleBody.addEventListener('change', (e) => { state.showBody = e.target.checked; });
+    dom.toggleHands.addEventListener('change', (e) => { state.showHands = e.target.checked; });
+
+    dom.btnRecord.addEventListener('click', () => {
+      if (state.isRecording) stopRecording();
+      else startRecording();
+    });
+
+    dom.btnBackToLive.addEventListener('click', switchToLive);
+
+    dom.btnPlayPause.addEventListener('click', () => {
+      if (dom.playbackVideo.paused) {
+        dom.playbackVideo.playbackRate = state.playbackSpeed;
+        dom.playbackVideo.play();
+        dom.playLabel.textContent = 'Pause';
+        dom.playIcon.innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+      } else {
+        dom.playbackVideo.pause();
+        dom.playLabel.textContent = 'Lecture';
+        dom.playIcon.innerHTML = '<path d="M8 5v14l11-7z"/>';
+      }
+    });
+
+    dom.playbackVideo.addEventListener('ended', () => {
+      dom.playLabel.textContent = 'Lecture';
+      dom.playIcon.innerHTML = '<path d="M8 5v14l11-7z"/>';
+    });
+
+    dom.timelineSlider.addEventListener('input', (e) => {
+      dom.playbackVideo.currentTime = Number(e.target.value);
+    });
+
+    dom.btnPrevFrame.addEventListener('click', () => {
+      dom.playbackVideo.pause();
+      const step = 1 / Math.min(state.actualFps || 30, 60);
+      dom.playbackVideo.currentTime = Math.max(0, dom.playbackVideo.currentTime - step);
+    });
+
+    dom.btnNextFrame.addEventListener('click', () => {
+      dom.playbackVideo.pause();
+      const step = 1 / Math.min(state.actualFps || 30, 60);
+      dom.playbackVideo.currentTime = Math.min(dom.playbackVideo.duration || 0, dom.playbackVideo.currentTime + step);
+    });
+
+    dom.btnAnalyze.addEventListener('click', analyzeRecordedVideo);
+    dom.btnExportVideoRaw.addEventListener('click', exportRawVideo);
+    dom.btnExportVideoSkel.addEventListener('click', exportVideoWithSkeleton);
+    dom.btnExportOds.addEventListener('click', exportOds);
+    dom.btnExportBvh.addEventListener('click', exportBvh);
+
+    // =========================================================================
+    // DÉMARRAGE
+    // =========================================================================
+    window.addEventListener('load', () => {
+      initHolistic();
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        startCamera();
+      } else {
+        dom.noCameraPrompt.classList.remove('hidden');
+        showToast('Votre navigateur ne supporte pas la capture caméra.', 'error');
+      }
+    });
+  </script>
+</body>
+</html>
